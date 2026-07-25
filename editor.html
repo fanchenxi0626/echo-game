@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>回声 · 关卡编辑器</title>
+<style>
+  /* 与游戏同色系的深色 UI */
+  html, body {
+    margin: 0; padding: 0;
+    background: #07080c;
+    color: #c8d0e0;
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    user-select: none;
+  }
+  #app { display: flex; gap: 14px; padding: 14px; align-items: flex-start; }
+  h1 { font-size: 17px; margin: 0 0 4px; color: #e6ebf5; font-weight: 600; }
+  .sub { font-size: 12px; color: #5a6275; margin-bottom: 10px; }
+
+  /* 左侧工具栏 */
+  #toolbar { width: 108px; display: flex; flex-direction: column; gap: 6px; }
+  .tool {
+    display: flex; align-items: center; gap: 8px;
+    background: #12151d; border: 1px solid #232a3a; border-radius: 8px;
+    padding: 5px 8px; cursor: pointer; font-size: 12px;
+  }
+  .tool:hover { border-color: #3a4656; }
+  .tool.cur { border-color: rgba(180,150,255,0.8); background: #1a1f2e; box-shadow: 0 0 8px rgba(180,150,255,0.25); }
+  .tool .key { color: #5a6275; font-size: 10px; margin-left: auto; }
+
+  /* 中间画布 */
+  #stage { background: #0d0f14; border: 1px solid #1c2230; cursor: crosshair; display: block; }
+
+  /* 右侧面板 */
+  #panel { width: 320px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .card { background: #12151d; border: 1px solid #232a3a; border-radius: 10px; padding: 10px 12px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; color: #9aa5bb; font-weight: 600; }
+  input[type=text], textarea {
+    width: 100%; box-sizing: border-box;
+    background: #0b0e15; color: #dce3f0;
+    border: 1px solid #2a3348; border-radius: 6px;
+    padding: 6px 8px; font-size: 13px; font-family: inherit;
+  }
+  textarea { resize: vertical; font-family: "SF Mono", Menlo, monospace; font-size: 11px; line-height: 1.5; }
+  input[type=text]:focus, textarea:focus { outline: none; border-color: rgba(180,150,255,0.6); }
+  label { display: block; font-size: 12px; color: #7a8399; margin: 6px 0 3px; }
+  button.act {
+    background: rgba(180,150,255,0.15); color: #cfc0ff;
+    border: 1px solid rgba(180,150,255,0.5); border-radius: 7px;
+    padding: 7px 10px; font-size: 13px; cursor: pointer; font-family: inherit;
+  }
+  button.act:hover { background: rgba(180,150,255,0.28); }
+  button.sec {
+    background: #161b28; color: #9aa5bb; border: 1px solid #2a3348;
+    border-radius: 7px; padding: 7px 10px; font-size: 13px; cursor: pointer; font-family: inherit;
+  }
+  button.sec:hover { border-color: #3a4656; }
+  #issues { list-style: none; margin: 0; padding: 0; }
+  #issues li { font-size: 12px; color: #ff7a8a; margin: 3px 0; }
+  #issues li.ok { color: #7dff9a; }
+  .hintline { font-size: 11px; color: #5a6275; margin-top: 6px; line-height: 1.5; }
+  #copyState { font-size: 12px; color: #7dff9a; margin-left: 8px; }
+  #importState { font-size: 12px; margin-left: 8px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div>
+    <h1>回声 · 关卡编辑器</h1>
+    <div class="sub">左键拖动绘制 · 右键擦除 · 数字键 1-9/0 · s/S/t/T 字母键 · X 橡皮</div>
+    <div id="toolbar"></div>
+  </div>
+  <canvas id="stage" width="960" height="540"></canvas>
+  <div id="panel">
+    <div class="card">
+      <h2>关卡信息</h2>
+      <label>关卡名</label>
+      <input type="text" id="lvName" maxlength="12">
+      <label>提示语（游戏里显示在顶部的一句话）</label>
+      <input type="text" id="lvHint" maxlength="60">
+      <label>回声预算（留空 = 默认 6；写数字则该关最多留 N 个回声）</label>
+      <input type="number" id="lvBudget" min="1" max="6" placeholder="留空 = 默认">
+      <label>定时门秒数（留空 = 默认 3 秒；仅有 t/T 时生效）</label>
+      <input type="number" id="lvTimer" min="0.5" max="10" step="0.5" placeholder="留空 = 默认 3">
+    </div>
+    <div class="card">
+      <h2>校验</h2>
+      <ul id="issues"></ul>
+    </div>
+    <div class="card">
+      <h2>导出</h2>
+      <button class="act" id="btnExport">导出为 JS 对象</button><span id="copyState"></span>
+      <div class="hintline">导出后粘贴到 index.html 的 LEVELS 数组里即可游玩。</div>
+      <textarea id="exportBox" rows="10" readonly placeholder="点击上方按钮导出…"></textarea>
+    </div>
+    <div class="card">
+      <h2>导入</h2>
+      <textarea id="importBox" rows="6" placeholder="粘贴 LEVELS 元素的 JS 对象文本（含 name/hint/map）…"></textarea>
+      <div style="margin-top:6px">
+        <button class="sec" id="btnImport">从文本导入</button><span id="importState"></span>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+'use strict';
+/* ============================================================
+ * 《回声》关卡编辑器 —— 与游戏同规则：
+ * 32×18 网格，tile 30px；字符含义与游戏 LEVELS 完全一致：
+ *   # 墙 · ^ 尖刺 · P 出生点(唯一) · E 出口(唯一)
+ *   b/c/d 压力开关 · B/C/D 门（小写开关与大写门字母配对；d/D 为蓝紫色）
+ *   s 同步开关（必须 ≥2 个，全压才开 S，青绿） · t 定时开关（踩下开 T N 秒，琥珀）
+ * 纯前端单文件，零依赖。
+ * ============================================================ */
+const COLS = 32, ROWS = 18, CELL = 30;
+
+// ---------------- 示例关卡：游戏第 2 关「独行者」（从 index.html 原样抄录） ----------------
+const SAMPLE = {
+  name: '独行者',
+  hint: '门只在有人踩住开关时打开。站上开关按 R 留下回声，再走过去。',
+  map: [
+    "################################",
+    "#                              #",
+    "#                              #",
+    "#                              #",
+    "#                              #",
+    "#                              #",
+    "#                              #",
+    "#                              #",
+    "#                   B          #",
+    "#                   B          #",
+    "#                   B          #",
+    "#                   B          #",
+    "# P                       E    #",
+    "#              ^^   B          #",
+    "##########   ###################",
+    "########## b ###################",
+    "################################",
+    "################################"
+  ]
+};
+
+// ---------------- 工具定义 ----------------
+const TOOLS = [
+  { ch: '#', name: '墙' },
+  { ch: '^', name: '尖刺' },
+  { ch: 'P', name: '出生点' },
+  { ch: 'E', name: '出口' },
+  { ch: 'b', name: '开关 b' },
+  { ch: 'B', name: '门 B' },
+  { ch: 'c', name: '开关 c' },
+  { ch: 'C', name: '门 C' },
+  { ch: 'd', name: '开关 d' },
+  { ch: 'D', name: '门 D' },
+  { ch: 's', name: '开关 s' },
+  { ch: 'S', name: '门 S' },
+  { ch: 't', name: '开关 t' },
+  { ch: 'T', name: '门 T' },
+  { ch: ' ', name: '橡皮' }
+];
+let curTool = 0;
+
+// ---------------- 网格状态 ----------------
+let grid = []; // 18 行 × 32 列 字符数组
+function loadMap(map) { grid = map.map(r => r.split('')); }
+loadMap(SAMPLE.map);
+
+// ---------------- 单元格绘制（复刻游戏美术的简化版） ----------------
+// ch: 字符；aboveSolid: 上方格是否实心（地形表面判断）
+function drawCell(g, ch, x, y, s, aboveSolid, t) {
+  const u = s / 30; // 以 30px 为基准的缩放
+  switch (ch) {
+    case '#': {
+      if (aboveSolid) {
+        g.fillStyle = '#1a2130';
+        g.fillRect(x, y, s, s);
+      } else {
+        g.fillStyle = '#2a3448';
+        g.fillRect(x, y, s, s);
+        g.fillStyle = '#4b5b84'; // 表面高光
+        g.fillRect(x, y, s, 2 * u);
+        g.fillStyle = 'rgba(120,180,255,0.06)';
+        g.fillRect(x, y + 2 * u, s, 4 * u);
+      }
+      break;
+    }
+    case '^': { // 水晶簇（暗红紫，高低错落）
+      const hs = [15, 21, 13], cs = ['#7a2140', '#93304f', '#571630'];
+      g.fillStyle = '#2c0e1c';
+      g.fillRect(x, y + s - 3 * u, s, 3 * u);
+      for (let i = 0; i < 3; i++) {
+        const x0 = x + (i * 10 + 1) * u, ax = x0 + 4.5 * u, ay = y + s - hs[i] * u, by = y + s - 2 * u;
+        g.fillStyle = cs[i];
+        g.beginPath();
+        g.moveTo(x0, by); g.lineTo(ax, ay); g.lineTo(x0 + 9 * u, by);
+        g.closePath(); g.fill();
+        g.strokeStyle = 'rgba(255,140,170,0.35)';
+        g.lineWidth = 1;
+        g.beginPath(); g.moveTo(ax, ay + 1); g.lineTo(x0 + 8 * u, by - 1); g.stroke();
+      }
+      break;
+    }
+    case 'B': case 'C': case 'D': case 'S': case 'T': { // 能量光幕（竖向光带）；按字母分色（与游戏 MECH_COLORS 对应）
+      const PALS = {
+        D: { dim: 'rgba(123,92,255,', flow: 'rgba(176,157,255,', edge: 'rgba(166,137,255,0.85)' },
+        S: { dim: 'rgba(45,212,191,', flow: 'rgba(151,234,223,', edge: 'rgba(94,222,204,0.85)' },
+        T: { dim: 'rgba(245,166,35,', flow: 'rgba(255,205,120,', edge: 'rgba(255,190,80,0.85)' }
+      };
+      const pal = PALS[ch] || { dim: 'rgba(255,159,46,', flow: 'rgba(255,190,90,', edge: 'rgba(255,180,80,0.85)' };
+      const grad = g.createLinearGradient(x, 0, x + s, 0);
+      grad.addColorStop(0, pal.dim + '0.06)');
+      grad.addColorStop(0.5, pal.dim + '0.28)');
+      grad.addColorStop(1, pal.dim + '0.06)');
+      g.fillStyle = grad;
+      g.fillRect(x + 1, y, s - 2, s);
+      for (let i = 0; i < 3; i++) {
+        const flow = 0.5 + 0.5 * Math.sin(t / 260 + i * 2.1 + x * 0.1);
+        g.fillStyle = pal.flow + (0.3 + 0.45 * flow).toFixed(3) + ')';
+        g.fillRect(x + (6 + i * 9) * u, y, 2.5 * u, s);
+      }
+      g.fillStyle = pal.edge;
+      g.fillRect(x + 1, y, 2 * u, s);
+      g.fillRect(x + s - 3 * u, y, 2 * u, s);
+      break;
+    }
+    case 'b': case 'c': case 'd': case 's': case 't': { // 符文石台（石座 + 悬浮符文环）；按字母分色
+      const RUNES = {
+        d: { glow: '#7B5CFF', ring: 'rgba(176,157,255,' },
+        s: { glow: '#2DD4BF', ring: 'rgba(151,234,223,' },
+        t: { glow: '#F5A623', ring: 'rgba(255,205,120,' }
+      };
+      const rune = RUNES[ch] || { glow: '#ffd34d', ring: 'rgba(255,211,77,' };
+      g.fillStyle = '#2a2f3d';
+      g.beginPath(); g.rect(x + 3 * u, y + s - 7 * u, s - 6 * u, 7 * u); g.fill();
+      g.fillStyle = '#48536e';
+      g.fillRect(x + 5 * u, y + s - 7 * u, s - 10 * u, 1.5 * u);
+      const hover = Math.sin(t / 600 + x * 0.05) * 1.5 * u;
+      g.save();
+      g.shadowColor = rune.glow; g.shadowBlur = 6 * u;
+      g.strokeStyle = rune.ring + '0.75)';
+      g.lineWidth = 2 * u;
+      g.beginPath();
+      g.arc(x + s / 2, y + s - 16 * u - hover, 6 * u, t / 1200, t / 1200 + Math.PI * 1.6);
+      g.stroke();
+      g.restore();
+      break;
+    }
+    case 'E': { // 传送环（双层旋转弧）
+      const cx = x + s / 2, cy = y + s / 2, rot = t / 900;
+      g.save();
+      g.shadowColor = '#7dff9a'; g.shadowBlur = 10 * u;
+      g.strokeStyle = 'rgba(125,255,154,0.9)';
+      g.lineWidth = 2 * u;
+      for (let k = 0; k < 2; k++) {
+        g.beginPath();
+        g.arc(cx, cy, 11 * u, rot + k * Math.PI, rot + k * Math.PI + Math.PI * 0.7);
+        g.stroke();
+      }
+      g.restore();
+      break;
+    }
+    case 'P': { // KimiCon 毛绒蓝球（迷你版，与游戏角色一致）
+      drawMiniBall(g, x + s / 2, y + s, u);
+      break;
+    }
+  }
+}
+
+// 迷你毛绒蓝球（编辑器图标与出生点格共用，与游戏内 KimiCon 角色一致的简化版）
+function drawMiniBall(g, cx, feetY, u) {
+  const r = 10 * u;
+  g.save();
+  g.translate(cx, feetY);
+  g.shadowColor = '#1783FF'; g.shadowBlur = 8 * u;
+  const grad = g.createRadialGradient(-r * 0.35, -r - r * 0.4, 1, 0, -r, r * 1.15);
+  grad.addColorStop(0, '#6FB4FF');
+  grad.addColorStop(0.5, '#1783FF');
+  grad.addColorStop(1, '#0B5ED7');
+  g.fillStyle = grad;
+  g.beginPath(); g.arc(0, -r, r, 0, Math.PI * 2); g.fill();
+  g.shadowBlur = 0;
+  // 边缘几根绒毛（简化版）
+  g.strokeStyle = '#1783FF'; g.lineWidth = 1;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(Math.cos(a) * r * 0.95, -r + Math.sin(a) * r * 0.95);
+    g.lineTo(Math.cos(a) * (r * 0.95 + 3 * u), -r + Math.sin(a) * (r * 0.95 + 3 * u));
+    g.stroke();
+  }
+  // 大眼睛（白眼白 + 黑瞳孔）
+  for (const s2 of [-1, 1]) {
+    g.fillStyle = 'rgba(255,255,255,0.96)';
+    g.beginPath(); g.ellipse(s2 * 3.6 * u, -r - 1.5 * u, 2.8 * u, 3.6 * u, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(8,10,18,0.95)';
+    g.beginPath(); g.arc(s2 * 3.6 * u, -r - 1 * u, 1.5 * u, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+
+// ---------------- 画布 ----------------
+const stage = document.getElementById('stage');
+const g2d = stage.getContext('2d');
+let hoverCell = null;
+
+function render(t) {
+  g2d.clearRect(0, 0, stage.width, stage.height);
+  g2d.fillStyle = '#0d0f14';
+  g2d.fillRect(0, 0, stage.width, stage.height);
+  // 网格线
+  g2d.strokeStyle = 'rgba(255,255,255,0.035)';
+  g2d.lineWidth = 1;
+  for (let c = 1; c < COLS; c++) { g2d.beginPath(); g2d.moveTo(c * CELL + 0.5, 0); g2d.lineTo(c * CELL + 0.5, ROWS * CELL); g2d.stroke(); }
+  for (let r = 1; r < ROWS; r++) { g2d.beginPath(); g2d.moveTo(0, r * CELL + 0.5); g2d.lineTo(COLS * CELL, r * CELL + 0.5); g2d.stroke(); }
+  // 逐格绘制
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const ch = grid[r][c];
+    if (ch === ' ') continue;
+    const aboveSolid = r > 0 && grid[r - 1][c] === '#';
+    drawCell(g2d, ch, c * CELL, r * CELL, CELL, aboveSolid, t);
+  }
+  // 悬停高亮
+  if (hoverCell) {
+    g2d.strokeStyle = 'rgba(180,150,255,0.55)';
+    g2d.lineWidth = 1.5;
+    g2d.strokeRect(hoverCell.c * CELL + 0.5, hoverCell.r * CELL + 0.5, CELL - 1, CELL - 1);
+  }
+  requestAnimationFrame(render);
+}
+
+// ---------------- 绘制交互 ----------------
+let painting = false, erasing = false;
+function cellFromEvent(e) {
+  const rect = stage.getBoundingClientRect();
+  const c = Math.floor((e.clientX - rect.left) / rect.width * COLS);
+  const r = Math.floor((e.clientY - rect.top) / rect.height * ROWS);
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
+  return { c, r };
+}
+function paintAt(cell, erase) {
+  const ch = erase ? ' ' : TOOLS[curTool].ch;
+  if (ch === 'P' || ch === 'E') { // 出生点/出口唯一：先清掉旧的
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      if (grid[r][c] === ch) grid[r][c] = ' ';
+    }
+  }
+  grid[cell.r][cell.c] = ch;
+  validateUI();
+}
+stage.addEventListener('mousedown', (e) => {
+  const cell = cellFromEvent(e);
+  if (!cell) return;
+  if (e.button === 2) { erasing = true; paintAt(cell, true); }
+  else { painting = true; paintAt(cell, false); }
+});
+stage.addEventListener('mousemove', (e) => {
+  hoverCell = cellFromEvent(e);
+  if (painting && hoverCell) paintAt(hoverCell, false);
+  else if (erasing && hoverCell) paintAt(hoverCell, true);
+});
+addEventListener('mouseup', () => { painting = false; erasing = false; });
+stage.addEventListener('mouseleave', () => { hoverCell = null; });
+stage.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---------------- 工具栏 ----------------
+const toolbar = document.getElementById('toolbar');
+TOOLS.forEach((tool, i) => {
+  const el = document.createElement('div');
+  el.className = 'tool' + (i === curTool ? ' cur' : '');
+  const icon = document.createElement('canvas');
+  icon.width = icon.height = 28;
+  if (tool.ch === ' ') { // 橡皮：画个叉
+    const ig = icon.getContext('2d');
+    ig.strokeStyle = '#8a93a6'; ig.lineWidth = 2;
+    ig.beginPath(); ig.moveTo(8, 8); ig.lineTo(20, 20); ig.moveTo(20, 8); ig.lineTo(8, 20); ig.stroke();
+  } else {
+    drawCell(icon.getContext('2d'), tool.ch, 0, 0, 28, false, 400);
+  }
+  const label = document.createElement('span');
+  label.textContent = tool.name;
+  const key = document.createElement('span');
+  key.className = 'key';
+  key.textContent = i < 9 ? i + 1 : (i === 9 ? '0' : (i <= 13 ? TOOLS[i].ch : 'x')); // 1-9 数字键，0 → 门 D，s/S/t/T 字母键，x → 橡皮
+  el.appendChild(icon); el.appendChild(label); el.appendChild(key);
+  el.addEventListener('click', () => selectTool(i));
+  toolbar.appendChild(el);
+});
+function selectTool(i) {
+  curTool = i;
+  [...toolbar.children].forEach((el, j) => el.classList.toggle('cur', j === i));
+}
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'x' || e.key === 'X') { selectTool(TOOLS.length - 1); return; } // 橡皮
+  const li = ['s', 'S', 't', 'T'].indexOf(e.key);
+  if (li >= 0) { selectTool(10 + li); return; } // 开关s/门S/开关t/门T 字母快捷键
+  const n = parseInt(e.key, 10);
+  if (!isNaN(n)) {
+    const idx = n === 0 ? 9 : n - 1; // 0 → 第 10 个工具（门 D）
+    if (idx >= 0 && idx < TOOLS.length) selectTool(idx);
+  }
+});
+
+// ---------------- 实时校验 ----------------
+const issuesEl = document.getElementById('issues');
+function validate() {
+  const issues = [];
+  let pCount = 0, eCount = 0, pPos = null;
+  const counts = {};
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const ch = grid[r][c];
+    if (ch === ' ') continue;
+    counts[ch] = (counts[ch] || 0) + 1;
+    if (ch === 'P') { pCount++; pPos = { r, c }; }
+    if (ch === 'E') eCount++;
+  }
+  // 1) 恰好一个出生点 / 一个出口
+  if (pCount !== 1) issues.push('出生点 P 必须恰好 1 个（当前 ' + pCount + ' 个）');
+  if (eCount !== 1) issues.push('出口 E 必须恰好 1 个（当前 ' + eCount + ' 个）');
+  // 2) 开关与门必须成对；同步开关 s 必须 ≥2 个（少了他压一个、另一个没人压）
+  for (const pair of [['b', 'B'], ['c', 'C'], ['d', 'D'], ['s', 'S'], ['t', 'T']]) {
+    const nBtn = counts[pair[0]] || 0, nDoor = counts[pair[1]] || 0;
+    if (nBtn > 0 && nDoor === 0) issues.push('有开关 ' + pair[0] + ' 但没有配对的门 ' + pair[1]);
+    if (nDoor > 0 && nBtn === 0) issues.push('有门 ' + pair[1] + ' 但没有配对的开关 ' + pair[0]);
+  }
+  const sCount = counts['s'] || 0;
+  if (sCount === 1) issues.push('同步开关 s 至少需要 2 个（当前 1 个，门 S 永远不会开）');
+  // 3) 出生点下方：向下扫描直到实心（墙/门），中间允许落空（出生会下落）；
+  //    但下方是尖刺 = 出生即死，下方无地面 = 悬空，落差 >3 格给提醒
+  if (pPos) {
+    let drop = 0, hit = null;
+    for (let r = pPos.r + 1; r < ROWS; r++) {
+      const ch = grid[r][pPos.c];
+      if (ch === '#' || (ch >= 'A' && ch <= 'Z' && ch !== 'P' && ch !== 'E')) { hit = ch; break; }
+      if (ch === '^') { hit = ch; break; }
+      drop++;
+    }
+    if (hit === null) issues.push('出生点悬空：P 下方没有地面');
+    else if (hit === '^') issues.push('出生点正下方是尖刺（出生即死）');
+    else if (drop > 3) issues.push('出生点落差过大（' + drop + ' 格）');
+  }
+  // 4) 外边框必须是墙（游戏假定地图封闭）
+  for (let c = 0; c < COLS; c++) {
+    if (grid[0][c] !== '#' || grid[ROWS - 1][c] !== '#') { issues.push('外边框必须全是墙（上/下边缘有缺口）'); break; }
+  }
+  for (let r = 0; r < ROWS; r++) {
+    if (grid[r][0] !== '#' || grid[r][COLS - 1] !== '#') { issues.push('外边框必须全是墙（左/右边缘有缺口）'); break; }
+  }
+  return issues;
+}
+function validateUI() {
+  const issues = validate();
+  issuesEl.innerHTML = '';
+  if (issues.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'ok';
+    li.textContent = '✓ 可以导出';
+    issuesEl.appendChild(li);
+  } else {
+    for (const msg of issues) {
+      const li = document.createElement('li');
+      li.textContent = '✗ ' + msg;
+      issuesEl.appendChild(li);
+    }
+  }
+}
+
+// ---------------- 导出 / 导入 ----------------
+function escapeStr(s) { return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+function unescapeStr(s) { return s.replace(/\\'/g, "'").replace(/\\\\/g, '\\'); }
+
+document.getElementById('btnExport').addEventListener('click', async () => {
+  const name = escapeStr(document.getElementById('lvName').value.trim() || '未命名');
+  const hint = escapeStr(document.getElementById('lvHint').value.trim());
+  const rows = grid.map(r => '      "' + r.join('') + '"');
+  // 可选关卡属性：定时秒数 / 回声预算（留空不导出）
+  let extra = '';
+  const timerV = document.getElementById('lvTimer').value.trim();
+  const budgetV = document.getElementById('lvBudget').value.trim();
+  if (timerV !== '' && !isNaN(parseFloat(timerV))) extra += "    timer: " + parseFloat(timerV) + ",\n";
+  if (budgetV !== '' && !isNaN(parseInt(budgetV, 10))) extra += "    echoBudget: " + parseInt(budgetV, 10) + ",\n";
+  const text = "  {\n    name: '" + name + "',\n    hint: '" + hint + "',\n" + extra + "    map: [\n" +
+    rows.join(',\n') + "\n    ]\n  }";
+  const box = document.getElementById('exportBox');
+  box.value = text;
+  // 自动复制到剪贴板（按钮点击本身就是用户手势）
+  const state = document.getElementById('copyState');
+  try {
+    await navigator.clipboard.writeText(text);
+    state.textContent = '已复制到剪贴板 ✓';
+  } catch (err) {
+    box.focus(); box.select();
+    try { document.execCommand('copy'); state.textContent = '已复制到剪贴板 ✓'; }
+    catch (e2) { state.textContent = '复制失败，请手动全选复制'; }
+  }
+});
+
+document.getElementById('btnImport').addEventListener('click', () => {
+  const text = document.getElementById('importBox').value;
+  const state = document.getElementById('importState');
+  try {
+    const lv = parseLevelText(text);
+    document.getElementById('lvName').value = lv.name;
+    document.getElementById('lvHint').value = lv.hint;
+    document.getElementById('lvTimer').value = lv.timer;
+    document.getElementById('lvBudget').value = lv.echoBudget;
+    loadMap(lv.map);
+    validateUI();
+    state.style.color = '#7dff9a';
+    state.textContent = '导入成功 ✓';
+  } catch (err) {
+    state.style.color = '#ff7a8a';
+    state.textContent = '导入失败：' + err.message;
+  }
+});
+
+// 解析 LEVELS 元素文本（不 eval，用正则提取，安全且容错）
+function parseLevelText(text) {
+  const nameM = text.match(/name\s*:\s*'((?:[^'\\]|\\.)*)'/);
+  const hintM = text.match(/hint\s*:\s*'((?:[^'\\]|\\.)*)'/);
+  const timerM = text.match(/timer\s*:\s*(\d+(?:\.\d+)?)/);
+  const budgetM = text.match(/echoBudget\s*:\s*(\d+)/);
+  const rows = [...text.matchAll(/"([ #\^PEbcBCdDsStT]{32})"/g)].map(m => m[1]);
+  if (rows.length !== ROWS) throw new Error('需要 18 行 32 字符的地图行，找到 ' + rows.length + ' 行');
+  return {
+    name: nameM ? unescapeStr(nameM[1]) : '未命名',
+    hint: hintM ? unescapeStr(hintM[1]) : '',
+    timer: timerM ? timerM[1] : '',
+    echoBudget: budgetM ? budgetM[1] : '',
+    map: rows
+  };
+}
+
+// ---------------- 初始化 ----------------
+document.getElementById('lvName').value = SAMPLE.name;
+document.getElementById('lvHint').value = SAMPLE.hint;
+validateUI();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
