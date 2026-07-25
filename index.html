@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>回声 · Echo</title>
+<title>暗面回声 · Darkside Echo</title>
 <style>
   /* 页面：纯黑背景，画布居中 */
   html, body {
@@ -80,7 +80,7 @@
 <script>
 'use strict';
 /* ============================================================
- * 《回声 · Echo》—— 时间克隆平台解谜原型
+ * 《暗面回声 · Darkside Echo》—— 时间克隆平台解谜原型
  *
  * 核心机制：玩家死亡或按 R 时，本局的【输入轨迹】（每帧 左/右/跳
  * 三个布尔量）被保存为一个"回声"。新一局开始后，所有回声从起点
@@ -1118,6 +1118,8 @@ let newStars = { echo: false, time: false }; // 本次过关新达成的星（�
 function totalStars() { return stars.reduce((s, x) => s + (x.e ? 1 : 0) + (x.t ? 1 : 0), 0); }
 
 // ---------------- 结算：评级 / 分享文案 / 复制 ----------------
+const GAME_TITLE = '暗面回声';      // 主标题（四字，42px 单行排版）
+const GAME_TITLE_EN = 'DARKSIDE ECHO'; // 英文副标题
 const SLOGAN_MAIN = '和过去的自己并肩作战';
 const SLOGAN_SUB = '死亡与重来都会留下回声，影子将精确复现你曾经的轨迹';
 function rating() { return deaths <= 5 ? 'S' : deaths <= 15 ? 'A' : deaths <= 30 ? 'B' : 'C'; }
@@ -1125,7 +1127,7 @@ function fmtTime(sec) { const t = Math.floor(sec); return Math.floor(t / 60) + '
 function fmtT(sec) { const t = Math.floor(sec); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
 function totalEchoesUsed() { return levelStats.reduce((s, x) => s + (x ? x.echoes : 0), 0); } // 各关过关瞬间回声数之和
 function shareText() {
-  return '我在 kimi《回声》' + LEVELS.length + ' 关全部通关：用时 ' + fmtTime(totalTime)
+  return '我在 kimi《暗面回声》' + LEVELS.length + ' 关全部通关：用时 ' + fmtTime(totalTime)
     + '、死亡 ' + deaths + ' 次、评级 ' + rating()
     + '、挑战星 ' + totalStars() + '/' + (LEVELS.length * 2) + '。你能拿几颗星？';
 }
@@ -2271,8 +2273,8 @@ function render() {
     ctx.fillStyle = '#ffffff';
     ctx.fillText('kimi', bx, 118);
     drawBall(bx + kw + 8 + 11, 122, { sx: 1, sy: 1, alpha: 1, ghost: false, eyeDX: 0, pupilDY: 0.8, blinkK: 0, t: nowT });
-    centerText('回  声', W / 2, 182, 56, '#ffffff');
-    centerText('E C H O', W / 2, 214, 15, 'rgba(111,180,255,0.8)');
+    centerText(GAME_TITLE, W / 2, 182, 42, '#ffffff');
+    centerText(GAME_TITLE_EN, W / 2, 212, 13, 'rgba(111,180,255,0.8)');
     centerText(SLOGAN_MAIN, W / 2, 256, 20, '#c8d0e0'); // 主标语（副标语按用户要求删除）
     centerText('挑战星 ' + totalStars() + '/' + (LEVELS.length * 2), W / 2, 288, 13, '#ffd34d');
     // 纵向菜单：↑/↓ 选择 + Enter 确认，选中项高亮 + 左侧毛绒球指示
@@ -2412,7 +2414,7 @@ function render() {
   } else if (state === 'help') { // 玩法介绍弹层（I 打开，任意键关闭）
     overlay(0.88);
     centerText('玩 法 介 绍', W / 2, 70, 30, '#ffffff');
-    centerText('《回声》是时间克隆平台解谜：你死亡或重来的每一局都会留下回声影子，', W / 2, 116, 14, '#c8d0e0');
+    centerText('《暗面回声》是时间克隆平台解谜：你死亡或重来的每一局都会留下回声影子，', W / 2, 116, 14, '#c8d0e0');
     centerText('影子精确复现你曾经的操作，替你踩住开关。主线 15 关 + 专家篇 10 关，三类机关等你编排。', W / 2, 138, 14, '#c8d0e0');
     centerText('—— 操作 ——', W / 2, 182, 15, '#6FB4FF');
     centerText('A/D 或 ←/→ 移动 · W/↑/空格 跳跃 · R 留下回声重来', W / 2, 210, 14, '#c8d0e0');
