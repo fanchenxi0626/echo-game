@@ -1066,7 +1066,9 @@ let timerLeft = 0;          // 定时门 T 剩余开启帧数（逻辑帧内确�
 let timerDur = 360;         // 定时门时长（帧），关卡可用 timer 秒数覆盖
 let echoBudget = null;      // 回声预算（关卡 echoBudget 生效时为数字，否则 null=用 MAX_ECHO 淘汰策略）
 let budgetFlash = 0;        // 「回声名额已满」反馈剩余帧数（满额按 R/死亡被拦时触发）
-let budgetToast = 0;        // 进关名额提示条剩余帧数（淡入淡出 2.5 秒）
+let budgetToast = 0;        // 进关名额提示条剩余帧数（玩家开始操作才淡出，10 秒封顶）
+let budgetToastHeld = true; // 提示条是否还在"等待玩家阅读"阶段（无输入则一直显示）
+const TOAST_MAX = 1200;     // 提示条最长显示帧数（120Hz × 10 秒）
 const FIRST_BUDGET_IDX = LEVELS.findIndex(l => l.echoBudget !== undefined); // 首个预算关（提示用加长版）
 function budgetToastText() {
   return '本关回声名额：' + echoBudget + ' 个' + (levelIndex === FIRST_BUDGET_IDX ? ' · 左上角随时查看名额' : '');
@@ -1184,7 +1186,8 @@ function loadLevel(i) {
   timerDur = Math.round((LEVELS[i].timer || 3) * 120); // 定时门时长（秒→逻辑帧）
   echoBudget = LEVELS[i].echoBudget === undefined ? null : LEVELS[i].echoBudget;
   budgetFlash = 0;
-  budgetToast = echoBudget !== null ? 150 : 0; // 预算关进关提示条 2.5 秒
+  budgetToast = echoBudget !== null ? TOAST_MAX : 0; // 预算关进关提示条：玩家开始操作才淡出，10 秒封顶
+  budgetToastHeld = true;
   winAnim = null; // 过关吸入动画（视觉状态）随关卡重置
 }
 
@@ -1561,7 +1564,14 @@ function tick() {
   totalTime += DT;
   levelTime += DT;
   if (budgetFlash > 0) budgetFlash--;
-  if (budgetToast > 0) budgetToast--;
+  if (budgetToast > 0) { // 提示条：无输入时钉在满亮（阅读阶段）；检测到移动/跳跃即进入淡出；10 秒硬封顶
+    if (budgetToastHeld && (keys['KeyA'] || keys['ArrowLeft'] || keys['KeyD'] || keys['ArrowRight'] ||
+        keys['KeyW'] || keys['ArrowUp'] || keys['Space'])) {
+      budgetToastHeld = false;
+      budgetToast = Math.min(budgetToast, 45); // 释放后 0.75 秒淡出
+    }
+    budgetToast--;
+  }
 
   // R 键主动重来（在逻辑帧内消费，保证时序确定）
   if (pendingReset) { pendingReset = false; endRun(false); return; }
@@ -2212,9 +2222,9 @@ function render() {
       ctx.textAlign = 'center';
       ctx.fillText(ft, W / 2, 112);
     }
-    // 进关提示条：预算关名额提醒 2.5 秒（淡入淡出）
+    // 进关提示条：预算关名额提醒（玩家开始操作才淡出，10 秒封顶）
     if (budgetToast > 0) {
-      const a = Math.min(1, budgetToast / 30, (150 - budgetToast) / 15);
+      const a = Math.min(1, budgetToast / 30, (TOAST_MAX - budgetToast) / 15);
       const bt = budgetToastText();
       ctx.font = '600 15px "PingFang SC", "Microsoft YaHei", sans-serif';
       const mb = ctx.measureText(bt);
